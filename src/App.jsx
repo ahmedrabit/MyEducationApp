@@ -81,6 +81,43 @@ const [hasUnreadAlerts, setHasUnreadAlerts] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [selectedLesson, setSelectedLesson] = useState(null);
+  const [isVideoExpanded, setIsVideoExpanded] = useState(false);
+  const videoContainerRef = useRef(null);
+const handleToggleLandscape = async () => {
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        const isLandscape = screen.orientation.type && screen.orientation.type.startsWith("landscape");
+        if (isLandscape && screen.orientation.unlock) {
+          screen.orientation.unlock();
+        } else {
+          await screen.orientation.lock("landscape");
+        }
+      }
+    } catch {
+      // بعض المتصفحات تمنع قفل الاتجاه إلا في وضع ملء الشاشة
+      handleToggleFullscreen();
+    }
+  };
+  const handleToggleFullscreen = () => {
+    const el = videoContainerRef.current;
+    if (!el) {
+      setIsVideoExpanded((prev) => !prev);
+      return;
+    }
+    if (!document.fullscreenElement) {
+      if (el.requestFullscreen) {
+        el.requestFullscreen().catch(() => setIsVideoExpanded((prev) => !prev));
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      } else {
+        setIsVideoExpanded((prev) => !prev);
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen();
+      }
+    }
+  };
   const [selectedUnit, setSelectedUnit] = useState(null);
   const [quizQuestions, setQuizQuestions] = useState([]);
   const [quizAnswers, setQuizAnswers] = useState({});
@@ -2470,13 +2507,16 @@ const playAlertSound = (type = "question") => {
                                       {getBlockingLesson(lesson) ? "🔒 " : "📖 "}
                                       {lesson.position}. {lesson.title}
                                     </button>
-                                    {selectedLesson?.id === lesson.id && (
-                                      <div className="lesson-player">
-                                        <h3>{selectedLesson.title}</h3>
+                                   {selectedLesson?.id === lesson.id && (
+                                      <div className={`lesson-player ${isVideoExpanded ? "video-expanded-mode" : ""}`}>
+                                        <div className="lesson-player-header">
+                                          <span className="lesson-badge">الدرس {lesson.position}</span>
+                                          <h3>{selectedLesson.title}</h3>
+                                        </div>
 
-                                        <div className="video-container">
+                                        <div className="video-container" ref={videoContainerRef}>
                                           <iframe
-                                            src={`https://www.youtube-nocookie.com/embed/${selectedLesson.youtube_url.split("youtu.be/")[1].split("?")[0]}?playsinline=0`}
+                                            src={`https://www.youtube-nocookie.com/embed/${selectedLesson.youtube_url.split("youtu.be/")[1].split("?")[0]}?playsinline=1`}
                                             title={selectedLesson.title}
                                             width="100%"
                                             height="100%"
@@ -2486,7 +2526,27 @@ const playAlertSound = (type = "question") => {
                                           />
                                         </div>
 
-                                        <p>شاهد الشرح جيداً، ثم انتقل إلى اختبار الدرس.</p>
+                                        <div className="video-controls-bar">
+                                          <button
+                                            type="button"
+                                            className="btn-expand-video"
+                                            onClick={handleToggleFullscreen}
+                                          >
+                                           {isVideoExpanded ? "✕ تصغير الشاشة" : "⛶ تكبير / ملء الشاشة"}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="btn-landscape-video"
+                                            onClick={handleToggleLandscape}
+                                          >
+                                            ↻ أفقي
+                                          </button>
+                                        </div>
+
+                                        <div className="lesson-guide-banner">
+                                          شاهد الشرح جيداً، ثم انتقل إلى اختبار الدرس 👇
+                                        </div>
+
                                         <div className="lesson-quiz">
                                           <h3>اختبار الدرس</h3>
 
@@ -2498,32 +2558,46 @@ const playAlertSound = (type = "question") => {
 
                                           {!quizLoading && quizQuestions.map((question, index) => (
                                             <div className="quiz-question" key={question.id}>
-                                              <h4>
-                                                السؤال {index + 1}: {question.question_text}
+                                             <h4 className="quiz-question-title">
+                                                <span className="question-number" dir="rtl">
+                                                  السؤال {index + 1}:
+                                                </span>{" "}
+                                                <span className="question-text" dir="auto">
+                                                  {question.question_text}
+                                                </span>
                                               </h4>
 
-                                              {question.question_options.map((option) => (
-                                                <div className="quiz-option" key={option.id}>
-                                                  <input
-                                                    type="radio"
-                                                    name={question.id}
-                                                    value={option.id}
-                                                    checked={quizAnswers[question.id] === option.id}
-                                                    onChange={() => {
-                                                      console.log("تم اختيار إجابة:", option.id);
-                                                      handleAnswerChange(question.id, option.id);
-                                                    }}
-                                                  />
-                                                  <span onClick={() => handleAnswerChange(question.id, option.id)}>
-                                                    {option.option_text}
-                                                  </span>
-                                                </div>
-                                              ))}
+                                              <div className="quiz-options-grid">
+                                                {question.question_options.map((option) => {
+                                                  const isSelected = quizAnswers[question.id] === option.id;
+                                                  return (
+                                                    <label
+                                                      className={`quiz-option ${isSelected ? "selected" : ""}`}
+                                                      key={option.id}
+                                                      onClick={() => {
+                                                        console.log("تم اختيار إجابة:", option.id);
+                                                        handleAnswerChange(question.id, option.id);
+                                                      }}
+                                                    >
+                                                      <input
+                                                        type="radio"
+                                                        name={question.id}
+                                                        value={option.id}
+                                                        checked={isSelected}
+                                                        onChange={() => {}}
+                                                      />
+                                                      <span>{option.option_text}</span>
+                                                    </label>
+                                                  );
+                                                })}
+                                              </div>
                                             </div>
                                           ))}
 
                                           {quizQuestions.length > 0 && !quizResult?.score && (
                                             <button
+                                              type="button"
+                                              className="btn-submit-quiz"
                                               onClick={handleSubmitQuiz}
                                               disabled={quizLoading}
                                             >
@@ -2532,7 +2606,7 @@ const playAlertSound = (type = "question") => {
                                           )}
 
                                           {quizResult?.error && (
-                                            <p>{quizResult.error}</p>
+                                            <p className="quiz-error">{quizResult.error}</p>
                                           )}
 
                                           {quizResult && quizResult.score !== undefined && (
