@@ -118,6 +118,55 @@ const handleToggleLandscape = async () => {
       }
     }
   };
+  const [isTheaterMode, setIsTheaterMode] = useState(false);
+
+  const handleOpenExpandedView = async () => {
+    setIsTheaterMode(true);
+    setIsVideoExpanded(true);
+    try {
+      window.history.pushState({ activeZedView: "expanded-video" }, "");
+    } catch {
+      // تجاهل في حال عدم توفر history API
+    }
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock("landscape");
+      }
+    } catch {
+      // في بعض أجهزة WebView يُسمح بالعرض الأفقي عبر تدوير الجهاز أو ملء الشاشة فقط
+    }
+  };
+
+  const handleCloseExpandedView = async () => {
+    setIsTheaterMode(false);
+    setIsVideoExpanded(false);
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // تجاهل
+    }
+    try {
+      if (screen.orientation && screen.orientation.unlock) {
+        screen.orientation.unlock();
+      }
+    } catch {
+      // تجاهل
+    }
+  };
+  useEffect(() => {
+    const onPopState = () => {
+      if (isTheaterMode || isVideoExpanded) {
+        handleCloseExpandedView();
+      } else if (selectedLesson) {
+        setSelectedLesson(null);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [isTheaterMode, isVideoExpanded, selectedLesson]);
+
   const [selectedUnit, setSelectedUnit] = useState(null);
   const [quizQuestions, setQuizQuestions] = useState([]);
   const [quizAnswers, setQuizAnswers] = useState({});
@@ -2526,23 +2575,38 @@ const playAlertSound = (type = "question") => {
                                           />
                                         </div>
 
-                                        <div className="video-controls-bar">
+                                       <div className="video-controls-bar">
                                           <button
                                             type="button"
                                             className="btn-expand-video"
-                                            onClick={handleToggleFullscreen}
+                                            onClick={
+                                              isTheaterMode
+                                                ? handleCloseExpandedView
+                                                : handleOpenExpandedView
+                                            }
                                           >
-                                           {isVideoExpanded ? "✕ تصغير الشاشة" : "⛶ تكبير / ملء الشاشة"}
+                                            {isTheaterMode ? "✕ رجوع للوضع العادي" : "⛶ تكبير / ملء الشاشة"}
                                           </button>
                                           <button
                                             type="button"
                                             className="btn-landscape-video"
-                                            onClick={handleToggleLandscape}
+                                            onClick={handleOpenExpandedView}
                                           >
                                             ↻ أفقي
                                           </button>
+                                          {selectedLesson && (
+                                            <button
+                                              type="button"
+                                              className="btn-back-lessons"
+                                              onClick={() => {
+                                                handleCloseExpandedView();
+                                                setSelectedLesson(null);
+                                              }}
+                                            >
+                                              ← الدروس
+                                            </button>
+                                          )}
                                         </div>
-
                                         <div className="lesson-guide-banner">
                                           شاهد الشرح جيداً، ثم انتقل إلى اختبار الدرس 👇
                                         </div>
