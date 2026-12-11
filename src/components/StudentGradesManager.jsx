@@ -1,0 +1,672 @@
+import { useMemo, useState } from "react";
+
+function calculateFinalResult(firstTerm, midTerm, secondTerm) {
+  const f1 =
+    firstTerm === "" || firstTerm === null || firstTerm === undefined
+      ? NaN
+      : Number(firstTerm);
+  const mid =
+    midTerm === "" || midTerm === null || midTerm === undefined
+      ? NaN
+      : Number(midTerm);
+  const f2 =
+    secondTerm === "" || secondTerm === null || secondTerm === undefined
+      ? NaN
+      : Number(secondTerm);
+
+  if ([f1, mid, f2].some((n) => Number.isNaN(n))) {
+    return { finalScore: null, status: "بانتظار الرصد" };
+  }
+
+  const avg = Number(((f1 + mid + f2) / 3).toFixed(1));
+  return {
+    finalScore: avg,
+    status: avg >= 50 ? "ناجح" : "راسب",
+  };
+}
+
+function generateStudentCode(index) {
+  return `AZ-${String(101 + index).padStart(3, "0")}`;
+}
+
+export default function StudentGradesManager({ students = [], onChangeStudents }) {
+  const [studentName, setStudentName] = useState("");
+  const [studentCode, setStudentCode] = useState("");
+  const [firstTerm, setFirstTerm] = useState("");
+  const [midTerm, setMidTerm] = useState("");
+  const [secondTerm, setSecondTerm] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [importMessage, setImportMessage] = useState("");
+  const [previewRows, setPreviewRows] = useState([]);
+
+  const liveResult = useMemo(
+    () => calculateFinalResult(firstTerm, midTerm, secondTerm),
+    [firstTerm, midTerm, secondTerm]
+  );
+
+  const handleAddStudent = (e) => {
+    e.preventDefault();
+    if (!studentName.trim()) return;
+
+    const code = studentCode.trim() || generateStudentCode(students.length);
+
+    const newStudent = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      studentName: studentName.trim(),
+      studentCode: code,
+      firstTerm: firstTerm === "" ? "" : Number(firstTerm),
+      midTerm: midTerm === "" ? "" : Number(midTerm),
+      secondTerm: secondTerm === "" ? "" : Number(secondTerm),
+    };
+
+    onChangeStudents?.([...students, newStudent]);
+    setStudentName("");
+    setStudentCode("");
+    setFirstTerm("");
+    setMidTerm("");
+    setSecondTerm("");
+  };
+
+  const handleFieldUpdate = (id, field, value) => {
+    const updated = students.map((row) => {
+      if (row.id !== id) return row;
+      if (field === "studentName" || field === "studentCode") {
+        return { ...row, [field]: value };
+      }
+      return { ...row, [field]: value === "" ? "" : Number(value) };
+    });
+    onChangeStudents?.(updated);
+  };
+
+  const handleDeleteStudent = (id) => {
+    onChangeStudents?.(students.filter((row) => row.id !== id));
+  };
+
+  const parseLinesToRows = (rawText) => {
+    const lines = rawText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    const rows = [];
+    lines.forEach((line, idx) => {
+      if (/اسم الطالب|الفصل الأول|نصف السنة|الفصل الثاني|النتيجة النهائية/i.test(line)) {
+        return;
+      }
+
+      const parts = line
+        .split(/[,،|\t;]+/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+
+      if (parts.length === 0) return;
+
+      const name = parts[0];
+      const hasExplicitCode =
+        parts.length >= 2 && Number.isNaN(Number(parts[1])) ? parts[1] : "";
+      const numericScores = parts.filter((p) => !Number.isNaN(Number(p)));
+
+      rows.push({
+        id: `imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        studentName: name,
+        studentCode: hasExplicitCode || generateStudentCode(students.length + idx),
+        firstTerm: numericScores[0] !== undefined ? Number(numericScores[0]) : "",
+        midTerm: numericScores[1] !== undefined ? Number(numericScores[1]) : "",
+        secondTerm: numericScores[2] !== undefined ? Number(numericScores[2]) : "",
+      });
+    });
+
+    return rows;
+  };
+
+  const handleFileImport = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportMessage("");
+    setPreviewRows([]);
+
+    const ext = file.name.split(".").pop()?.toLowerCase();
+
+    try {
+      if (ext === "csv" || ext === "txt") {
+        const text = await file.text();
+        const rows = parseLinesToRows(text);
+        setPreviewRows(rows);
+        setImportMessage(`تمت قراءة ${rows.length} سجل. راجع المعاينة ثم اعتمد الإضافة.`);
+        return;
+      }
+
+      if (ext === "xlsx" || ext === "xls") {
+        const XLSX = await import("xlsx");
+        const buffer = await file.arrayBuffer();
+        const workbook = XLSX.read(buffer, { type: "array" });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        const jsonRows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+
+        const rows = jsonRows
+          .map((r, idx) => {
+            const name =
+              r["اسم الطالب"] ||
+              r["الطالب"] ||
+              r["الاسم"] ||
+              r["name"] ||
+              Object.values(r)[0] ||
+              "";
+            if (!String(name).trim()) return null;
+
+            return {
+              id: `xls-${Date.now()}-${idx}`,
+              studentName: String(name).trim(),
+              studentCode:
+                String(r["رمز الطالب"] || r["الرمز"] || r["code"] || "").trim() ||
+                generateStudentCode(students.length + idx),
+              firstTerm:
+                r["الفصل الأول"] !== "" && r["الفصل الأول"] !== undefined
+                  ? Number(r["الفصل الأول"])
+                  : "",
+              midTerm:
+                r["نصف السنة"] !== "" && r["نصف السنة"] !== undefined
+                  ? Number(r["نصف السنة"])
+                  : "",
+              secondTerm:
+                r["الفصل الثاني"] !== "" && r["الفصل الثاني"] !== undefined
+                  ? Number(r["الفصل الثاني"])
+                  : "",
+            };
+          })
+          .filter(Boolean);
+
+        setPreviewRows(rows);
+        setImportMessage(`تمت قراءة ${rows.length} طالب من ملف Excel. راجع المعاينة ثم اعتمد الإضافة.`);
+        return;
+      }
+
+      if (ext === "docx") {
+        const mammoth = await import("mammoth");
+        const buffer = await file.arrayBuffer();
+        const { value } = await mammoth.extractRawText({ arrayBuffer: buffer });
+        const rows = parseLinesToRows(value);
+        setPreviewRows(rows);
+        setImportMessage(`تم استخراج ${rows.length} سجل من ملف Word. راجع المعاينة ثم اعتمد الإضافة.`);
+        return;
+      }
+
+      if (ext === "pdf") {
+        const pdfjsLib = await import("pdfjs-dist");
+        const buffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        let fullText = "";
+        for (let p = 1; p <= pdf.numPages; p++) {
+          const page = await pdf.getPage(p);
+          const content = await page.getTextContent();
+          fullText += content.items.map((item) => item.str).join(" ") + "\n";
+        }
+        const rows = parseLinesToRows(fullText);
+        setPreviewRows(rows);
+        setImportMessage(`تم استخراج ${rows.length} سطر من ملف PDF. راجع المعاينة ثم اعتمد الإضافة.`);
+        return;
+      }
+
+      setImportMessage("يرجى اختيار ملف بصيغة Excel أو CSV أو Word أو PDF.");
+    } catch (err) {
+      setImportMessage(`تعذر قراءة الملف: ${err.message}`);
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+const generateRandomStudentCode = (existingCodesSet) => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "";
+    let attempts = 0;
+
+    do {
+      let randomPart = "";
+      for (let i = 0; i < 4; i++) {
+        randomPart += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      code = `ARS${randomPart}`;
+      attempts++;
+    } while (existingCodesSet.has(code.toLowerCase()) && attempts < 100);
+
+    existingCodesSet.add(code.toLowerCase());
+    return code;
+  };
+
+  const handleConfirmImport = () => {
+    if (previewRows.length === 0) return;
+
+    const usedCodes = new Set(
+      students
+        .map((s) => String(s.studentCode || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+
+    const preparedRows = previewRows.map((row, idx) => ({
+      ...row,
+      id: row.id || `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+      studentCode: generateRandomStudentCode(usedCodes),
+    }));
+
+    onChangeStudents?.([...students, ...preparedRows]);
+    setPreviewRows([]);
+    setImportMessage("تمت إضافة الطلاب وتوليد رموز عشوائية لهم بنجاح.");
+  };
+
+  const filteredStudents = students.filter((row) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(row.studentName || "").toLowerCase().includes(q) ||
+      String(row.studentCode || "").toLowerCase().includes(q)
+    );
+  });
+const handleExportPDF = () => {
+  if (!students || students.length === 0) {
+    alert("لا توجد بيانات لتصديرها إلى PDF.");
+    return;
+  }
+
+  const rowsHtml = students
+    .map((s, index) => {
+      const res = calculateFinalResult(s.firstTerm, s.midTerm, s.secondTerm);
+      const f1 = s.firstTerm === "" || s.firstTerm === undefined ? "—" : s.firstTerm;
+      const mid = s.midTerm === "" || s.midTerm === undefined ? "—" : s.midTerm;
+      const f2 = s.secondTerm === "" || s.secondTerm === undefined ? "—" : s.secondTerm;
+      const finalScore = res.finalScore !== null ? res.finalScore : "—";
+      const statusColor =
+        res.status === "ناجح"
+          ? "#15803d"
+          : res.status === "راسب"
+          ? "#dc2626"
+          : "#8a6200";
+
+      return `
+        <tr>
+          <td>${index + 1}</td>
+          <td>${String(s.studentName || "—")}</td>
+          <td>${String(s.studentCode || "—")}</td>
+          <td>${f1}</td>
+          <td>${mid}</td>
+          <td>${f2}</td>
+          <td><strong>${finalScore}</strong></td>
+          <td style="color: ${statusColor}; font-weight: bold;">${res.status}</td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  const printWindow = window.open("", "_blank", "width=900,height=700");
+  if (!printWindow) {
+    alert("يرجى السماح للنوافذ المنبثقة (Pop-ups) لتصدير ملف PDF.");
+    return;
+  }
+
+  printWindow.document.write(`
+    <!DOCTYPE html>
+    <html lang="ar" dir="rtl">
+    <head>
+      <meta charset="UTF-8" />
+      <title>تقرير نتائج الطلاب - Active Zed</title>
+      <style>
+        body {
+          font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+          direction: rtl;
+          margin: 24px;
+          color: #111827;
+        }
+        .header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          border-bottom: 2px solid #1e3a8a;
+          padding-bottom: 12px;
+          margin-bottom: 18px;
+        }
+        .header h1 {
+          margin: 0;
+          font-size: 20px;
+          color: #1e3a8a;
+        }
+        .header p {
+          margin: 4px 0 0;
+          font-size: 13px;
+          color: #4b5563;
+        }
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 13px;
+        }
+        th, td {
+          border: 1px solid #cbd5e1;
+          padding: 8px 10px;
+          text-align: center;
+        }
+        th {
+          background-color: #f1f5f9;
+          color: #0f172a;
+          font-weight: bold;
+        }
+        tr:nth-child(even) {
+          background-color: #f8fafc;
+        }
+        @media print {
+          body {
+            margin: 12px;
+          }
+        }
+      </style>
+    </head>
+    <body>
+      <div class="header">
+        <div>
+          <h1>Active Zed English Academy — كشف نتائج الطلاب</h1>
+          <p>إجمالي الطلاب: ${students.length}</p>
+        </div>
+        <div>
+          <p>تاريخ التصدير: ${new Date().toLocaleDateString("ar-IQ")}</p>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>اسم الطالب</th>
+            <th>رمز الطالب</th>
+            <th>الفصل الأول</th>
+            <th>نصف السنة</th>
+            <th>الفصل الثاني</th>
+            <th>النتيجة النهائية</th>
+            <th>الحالة</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
+
+      <script>
+        window.onload = function () {
+          window.focus();
+          window.print();
+        };
+      </script>
+    </body>
+    </html>
+  `);
+
+  printWindow.document.close();
+};
+  return (
+    <div className="grades-manager" dir="rtl">
+      <h2>إضافة الطلاب ودرجاتهم</h2>
+
+      {/* استيراد ملفات Excel / Word / PDF */}
+      <div className="admin-course-form">
+        <h3>استيراد من ملف (Excel / Word / PDF)</h3>
+        <input
+          type="file"
+          accept=".xlsx,.xls,.csv,.docx,.pdf,.txt"
+          onChange={handleFileImport}
+        />
+        {importMessage && <p>{importMessage}</p>}
+
+        {previewRows.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <h4>معاينة قبل الإضافة ({previewRows.length})</h4>
+            <div style={{ overflowX: "auto" }}>
+              <table border="1" cellPadding="8" style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr>
+                    <th>اسم الطالب</th>
+                    <th>رمز الطالب</th>
+                    <th>الفصل الأول</th>
+                    <th>نصف السنة</th>
+                    <th>الفصل الثاني</th>
+                    <th>النتيجة النهائية (من 100)</th>
+                    <th>الحالة</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {previewRows.map((r) => {
+                    const res = calculateFinalResult(r.firstTerm, r.midTerm, r.secondTerm);
+                    return (
+                      <tr key={r.id}>
+                        <td>{r.studentName}</td>
+                        <td>{r.studentCode}</td>
+                        <td>{r.firstTerm === "" ? "—" : r.firstTerm}</td>
+                        <td>{r.midTerm === "" ? "—" : r.midTerm}</td>
+                        <td>{r.secondTerm === "" ? "—" : r.secondTerm}</td>
+                       <td>
+  <strong>{res.finalScore !== null ? res.finalScore : "—"}</strong>
+</td>
+                        <td>{res.status}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <button type="button" onClick={handleConfirmImport} style={{ marginTop: 10 }}>
+              اعتماد وإضافة للجدول
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* نموذج إضافة طالب ودرجاته */}
+      <form className="admin-course-form" onSubmit={handleAddStudent}>
+        <h3>إضافة طالب جديد</h3>
+
+        <label>اسم الطالب</label>
+        <input
+          type="text"
+          placeholder="اكتب اسم الطالب"
+          value={studentName}
+          onChange={(e) => setStudentName(e.target.value)}
+          required
+        />
+
+        <label>رمز الطالب (اختياري — يُولّد تلقائياً إذا تُرك فارغاً)</label>
+        <input
+          type="text"
+          placeholder="مثال: AZ-101"
+          value={studentCode}
+          onChange={(e) => setStudentCode(e.target.value)}
+        />
+
+        <label>الفصل الأول</label>
+        <input
+          type="number"
+          min="0"
+          max="100"
+          step="0.5"
+          placeholder="0 - 100"
+          value={firstTerm}
+          onChange={(e) => setFirstTerm(e.target.value)}
+        />
+
+        <label>نصف السنة</label>
+        <input
+          type="number"
+          min="0"
+          max="100"
+          step="0.5"
+          placeholder="0 - 100"
+          value={midTerm}
+          onChange={(e) => setMidTerm(e.target.value)}
+        />
+
+        <label>الفصل الثاني</label>
+        <input
+          type="number"
+          min="0"
+          max="100"
+          step="0.5"
+          placeholder="0 - 100"
+          value={secondTerm}
+          onChange={(e) => setSecondTerm(e.target.value)}
+        />
+
+       <label>النتيجة النهائية</label>
+<input
+  type="text"
+  readOnly
+  value={liveResult.finalScore !== null ? String(liveResult.finalScore) : "—"}
+/>
+
+        <button type="submit">إضافة الطالب</button>
+      </form>
+
+     {/* بحث في الجدول */}
+      <div
+        style={{
+          margin: "16px 0",
+          display: "flex",
+          gap: "10px",
+          flexWrap: "wrap",
+          alignItems: "center",
+        }}
+      >
+        <input
+          type="text"
+          placeholder="ابحث باسم الطالب أو رمز الطالب..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+
+        <button
+          type="button"
+          onClick={handleExportPDF}
+          style={{
+            padding: "8px 16px",
+            borderRadius: 8,
+            cursor: "pointer",
+            backgroundColor: "#b91c1c",
+            color: "#fff",
+            border: "none",
+            fontWeight: "bold",
+          }}
+        >
+          تصدير PDF 📄
+        </button>
+      </div>
+      {/* جدول الطلاب والدرجات */}
+      <div style={{ overflowX: "auto" }}>
+        <table border="1" cellPadding="8" style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead>
+            <tr>
+              <th>اسم الطالب</th>
+              <th>رمز الطالب</th>
+              <th>الفصل الأول</th>
+              <th>نصف السنة</th>
+              <th>الفصل الثاني</th>
+              <th>النتيجة النهائية (من 100)</th>
+              <th>الحالة</th>
+              <th>حذف</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredStudents.length === 0 ? (
+              <tr>
+                <td colSpan="8" style={{ textAlign: "center" }}>
+                  لا توجد بيانات طلاب حالياً.
+                </td>
+              </tr>
+            ) : (
+              filteredStudents.map((row) => {
+                const res = calculateFinalResult(row.firstTerm, row.midTerm, row.secondTerm);
+                return (
+                  <tr key={row.id}>
+                    <td>
+                      <input
+                        type="text"
+                        value={row.studentName}
+                        onChange={(e) =>
+                          handleFieldUpdate(row.id, "studentName", e.target.value)
+                        }
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        value={row.studentCode}
+                        onChange={(e) =>
+                          handleFieldUpdate(row.id, "studentCode", e.target.value)
+                        }
+                        style={{ width: 95 }}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={row.firstTerm}
+                        onChange={(e) =>
+                          handleFieldUpdate(row.id, "firstTerm", e.target.value)
+                        }
+                        style={{ width: 80 }}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={row.midTerm}
+                        onChange={(e) =>
+                          handleFieldUpdate(row.id, "midTerm", e.target.value)
+                        }
+                        style={{ width: 80 }}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={row.secondTerm}
+                        onChange={(e) =>
+                          handleFieldUpdate(row.id, "secondTerm", e.target.value)
+                        }
+                        style={{ width: 80 }}
+                      />
+                    </td>
+                    <td>
+  <strong>{res.finalScore !== null ? res.finalScore : "—"}</strong>
+</td>
+                    <td>
+                      <strong
+                        style={{
+                          color:
+                            res.status === "ناجح"
+                              ? "#15803d"
+                              : res.status === "راسب"
+                              ? "#dc2626"
+                              : "#8a6200",
+                        }}
+                      >
+                        {res.status}
+                      </strong>
+                    </td>
+                    <td>
+                      <button type="button" onClick={() => handleDeleteStudent(row.id)}>
+                        حذف
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

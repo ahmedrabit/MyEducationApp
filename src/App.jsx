@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import "./App.css";
 import { supabase } from "./lib/supabase";
-
+import CheckGradeCard from "./components/CheckGradeCard";
+import StudentGradesManager from "./components/StudentGradesManager";
 const courses = [
   {
     id: 1,
@@ -37,6 +38,22 @@ const courses = [
 
 function App() {
   const [activeTab, setActiveTab] = useState("الرئيسية");
+  const [studentGrades, setStudentGrades] = useState(() => {
+    try {
+      const saved = localStorage.getItem("active_zed_student_grades");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("active_zed_student_grades", JSON.stringify(studentGrades));
+    } catch {
+      // تجاهل في حال عدم توفر التخزين
+    }
+  }, [studentGrades]);
   const [hasUnreadAskTeacher, setHasUnreadAskTeacher] = useState(false);
 const [hasUnreadAlerts, setHasUnreadAlerts] = useState(false);
   const [adminSection, setAdminSection] = useState("dashboard");
@@ -1772,13 +1789,26 @@ const playAlertSound = (type = "question") => {
               الاختبارات
             </button>
 
+           <button onClick={() => setAdminSection("questions")}>
+              الاختبارات
+            </button>
+
             <button onClick={() => setAdminSection("unitExams")}>
               امتحانات الوحدات
+            </button>
+
+            <button onClick={() => setAdminSection("grades")}>
+              الطلاب والدرجات
             </button>
           </nav>
         </>
       )}
-
+{adminSection === "grades" && (
+  <StudentGradesManager
+    students={studentGrades}
+    onChangeStudents={setStudentGrades}
+  />
+)}
       <main className="main-content">
         {userRole === "admin" && adminSection !== "dashboard" && (
           <section className="admin-content">
@@ -2846,6 +2876,8 @@ const playAlertSound = (type = "question") => {
         {activeTab === "إنجازاتي" && (
           <section className="account-section">
             <h2>إنجازاتي 🏆</h2>
+
+            <CheckGradeCard students={studentGrades} />
 
             <div className="account-card">
               <h3>ملخص إنجازاتي</h3>
