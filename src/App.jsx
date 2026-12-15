@@ -3181,53 +3181,98 @@ const playAlertSound = (type = "question") => {
           </section>
         )}
 
-     {/* --- بداية: شريط التنقل السفلي مع زر اسأل أستاذك للطالب --- */}
-      <nav className="bottom-nav">
-        {[
-          ["الرئيسية", "⌂"],
-          ["الدورات", "▤"],
-          ["اسأل أستاذك", "💬"],
-          ["التنبيهات", "🔔"],
-          ["إنجازاتي", "🏆"],
-        ].map(([label, icon]) => (
-          <button
-            key={label}
-            className={
-              activeTab === label
-                ? `nav-item active ${label === "اسأل أستاذك" ? "nav-ask-teacher" : ""}`
-                : `nav-item ${label === "اسأل أستاذك" ? "nav-ask-teacher" : ""}`
-            }
-           onClick={() => {
-              setActiveTab(label);
-              setSelectedCourse(null);
-              if (label === "اسأل أستاذك") {
-                setHasUnreadAskTeacher(false);
-              } else if (label === "التنبيهات") {
-                setHasUnreadAlerts(false);
-              }
+    {/* --- بداية: شريط التنقل السفلي مع زر اسأل أستاذك للطالب --- */}
+      <div
+        className="floating-bottom-nav-wrap"
+        style={{
+          position: "fixed",
+          bottom: 12,
+          left: "50%",
+          transform: "translateX(-50%)",
+          width: "min(94%, 560px)",
+          zIndex: 1000,
+          direction: "rtl",
+        }}
+      >
+        <nav
+          className="bottom-nav"
+          style={{
+            position: "static",
+            width: "100%",
+            display: "flex",
+            alignItems: "stretch",
+            justifyContent: "space-between",
+            gap: 4,
+            padding: 6,
+            borderRadius: 20,
+            backgroundColor: "#ffffff",
+            border: "1.5px solid #cbd5e1",
+            boxShadow:
+              "0 10px 25px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08)",
+          }}
+        >
+          {[
+            ["الرئيسية", "⌂"],
+            ["الدورات", "▤"],
+            ["اسأل أستاذك", "💬"],
+            ["التنبيهات", "🔔"],
+            ["إنجازاتي", "🏆"],
+          ].map(([label, icon]) => {
+            const isActive = activeTab === label;
+            return (
+              <button
+                key={label}
+                className={
+                  isActive
+                    ? `nav-item active ${label === "اسأل أستاذك" ? "nav-ask-teacher" : ""}`
+                    : `nav-item ${label === "اسأل أستاذك" ? "nav-ask-teacher" : ""}`
+                }
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  borderRadius: 15,
+                  padding: "7px 4px",
+                  border: isActive
+                    ? "1.5px solid #eab308"
+                    : "1px solid transparent",
+                  backgroundColor: isActive ? "#e6f4f1" : "transparent",
+                  color: isActive ? "#0f5257" : "#334155",
+                  fontWeight: isActive ? 700 : 600,
+                  transition: "all 0.2s ease",
+                }}
+                onClick={() => {
+                  setActiveTab(label);
+                  setSelectedCourse(null);
+                  if (label === "اسأل أستاذك") {
+                    setHasUnreadAskTeacher(false);
+                  } else if (label === "التنبيهات") {
+                    setHasUnreadAlerts(false);
+                  }
 
-              if (label === "الرئيسية") {
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              } else if (label === "الدورات") {
-                document
-                  .querySelector(".courses-section")
-                  ?.scrollIntoView({ behavior: "smooth" });
-              } else {
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }
-            }}
-          >
-            <span className="nav-icon-wrap">
-              <span>{icon}</span>
-              {((label === "اسأل أستاذك" && hasUnreadAskTeacher) ||
-                (label === "التنبيهات" && hasUnreadAlerts)) && (
-                <span className="nav-red-dot" aria-hidden="true" />
-              )}
-            </span>
-            <small>{label}</small>
-          </button>
-        ))}
-      </nav>
+                  if (label === "الرئيسية") {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  } else if (label === "الدورات") {
+                    document
+                      .querySelector(".courses-section")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  } else {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }
+                }}
+              >
+                <span className="nav-icon-wrap">
+                  <span>{icon}</span>
+                  {((label === "اسأل أستاذك" && hasUnreadAskTeacher) ||
+                    (label === "التنبيهات" && hasUnreadAlerts)) && (
+                    <span className="nav-red-dot" aria-hidden="true" />
+                  )}
+                </span>
+                <small>{label}</small>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
       {/* --- نهاية: شريط التنقل السفلي مع زر اسأل أستاذك للطالب --- */}
     </div>
   );

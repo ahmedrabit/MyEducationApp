@@ -67,10 +67,10 @@ export default function StudentGradesManager({ students = [], onChangeStudents }
     setSecondTerm("");
   };
 
-  const handleFieldUpdate = (id, field, value) => {
+ const handleFieldUpdate = (id, field, value) => {
     const updated = students.map((row) => {
       if (row.id !== id) return row;
-      if (field === "studentName" || field === "studentCode") {
+      if (field === "studentName" || field === "studentCode" || field === "section") {
         return { ...row, [field]: value };
       }
       return { ...row, [field]: value === "" ? "" : Number(value) };
@@ -233,7 +233,7 @@ const generateRandomStudentCode = (existingCodesSet) => {
     return code;
   };
 
-  const handleConfirmImport = () => {
+const handleConfirmImport = () => {
     if (previewRows.length === 0) return;
 
     const usedCodes = new Set(
@@ -246,159 +246,217 @@ const generateRandomStudentCode = (existingCodesSet) => {
       ...row,
       id: row.id || `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
       studentCode: generateRandomStudentCode(usedCodes),
+      section: String(importSection || row.section || "A").toUpperCase(),
     }));
-
     onChangeStudents?.([...students, ...preparedRows]);
     setPreviewRows([]);
     setImportMessage("تمت إضافة الطلاب وتوليد رموز عشوائية لهم بنجاح.");
   };
+const [selectedSection, setSelectedSection] = useState("ALL");
+  const [importSection, setImportSection] = useState("A");
 
-  const filteredStudents = students.filter((row) => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      String(row.studentName || "").toLowerCase().includes(q) ||
-      String(row.studentCode || "").toLowerCase().includes(q)
-    );
-  });
-const handleExportPDF = () => {
-  if (!students || students.length === 0) {
-    alert("لا توجد بيانات لتصديرها إلى PDF.");
-    return;
-  }
+  const filteredStudents = students
+    .filter((row) => {
+      const matchesSection =
+        selectedSection === "ALL" ||
+        String(row.section || "A").toUpperCase() === selectedSection;
+      if (!matchesSection) return false;
 
-  const rowsHtml = students
-    .map((s, index) => {
-      const res = calculateFinalResult(s.firstTerm, s.midTerm, s.secondTerm);
-      const f1 = s.firstTerm === "" || s.firstTerm === undefined ? "—" : s.firstTerm;
-      const mid = s.midTerm === "" || s.midTerm === undefined ? "—" : s.midTerm;
-      const f2 = s.secondTerm === "" || s.secondTerm === undefined ? "—" : s.secondTerm;
-      const finalScore = res.finalScore !== null ? res.finalScore : "—";
-      const statusColor =
-        res.status === "ناجح"
-          ? "#15803d"
-          : res.status === "راسب"
-          ? "#dc2626"
-          : "#8a6200";
-
-      return `
-        <tr>
-          <td>${index + 1}</td>
-          <td>${String(s.studentName || "—")}</td>
-          <td>${String(s.studentCode || "—")}</td>
-          <td>${f1}</td>
-          <td>${mid}</td>
-          <td>${f2}</td>
-          <td><strong>${finalScore}</strong></td>
-          <td style="color: ${statusColor}; font-weight: bold;">${res.status}</td>
-        </tr>
-      `;
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        String(row.studentName || "").toLowerCase().includes(q) ||
+        String(row.studentCode || "").toLowerCase().includes(q) ||
+        String(row.section || "").toLowerCase().includes(q)
+      );
     })
-    .join("");
+    .sort((a, b) =>
+      String(a.studentName || "").localeCompare(String(b.studentName || ""), ["ar", "en"], {
+        sensitivity: "base",
+      })
+    );
 
-  const printWindow = window.open("", "_blank", "width=900,height=700");
-  if (!printWindow) {
-    alert("يرجى السماح للنوافذ المنبثقة (Pop-ups) لتصدير ملف PDF.");
-    return;
-  }
+  const handleExportPDF = () => {
+    const sourceList = filteredStudents.length > 0 ? filteredStudents : students;
+    if (!sourceList || sourceList.length === 0) {
+      alert("لا توجد بيانات لتصديرها إلى PDF.");
+      return;
+    }
 
-  printWindow.document.write(`
-    <!DOCTYPE html>
-    <html lang="ar" dir="rtl">
-    <head>
-      <meta charset="UTF-8" />
-      <title>تقرير نتائج الطلاب - Active Zed</title>
-      <style>
-        body {
-          font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-          direction: rtl;
-          margin: 24px;
-          color: #111827;
-        }
-        .header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          border-bottom: 2px solid #1e3a8a;
-          padding-bottom: 12px;
-          margin-bottom: 18px;
-        }
-        .header h1 {
-          margin: 0;
-          font-size: 20px;
-          color: #1e3a8a;
-        }
-        .header p {
-          margin: 4px 0 0;
-          font-size: 13px;
-          color: #4b5563;
-        }
-        table {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: 13px;
-        }
-        th, td {
-          border: 1px solid #cbd5e1;
-          padding: 8px 10px;
-          text-align: center;
-        }
-        th {
-          background-color: #f1f5f9;
-          color: #0f172a;
-          font-weight: bold;
-        }
-        tr:nth-child(even) {
-          background-color: #f8fafc;
-        }
-        @media print {
-          body {
-            margin: 12px;
-          }
-        }
-      </style>
-    </head>
-    <body>
-      <div class="header">
-        <div>
-          <h1>Active Zed English Academy — كشف نتائج الطلاب</h1>
-          <p>إجمالي الطلاب: ${students.length}</p>
-        </div>
-        <div>
-          <p>تاريخ التصدير: ${new Date().toLocaleDateString("ar-IQ")}</p>
-        </div>
-      </div>
+    const sectionLine =
+      selectedSection === "ALL"
+        ? "Section:__________"
+        : `Section: ${selectedSection} __________`;
 
-      <table>
-        <thead>
+    const rowsHtml = sourceList
+      .map((s, index) => {
+        const res = calculateFinalResult(s.firstTerm, s.midTerm, s.secondTerm);
+        const f1 = s.firstTerm === "" || s.firstTerm === undefined ? "—" : s.firstTerm;
+        const mid = s.midTerm === "" || s.midTerm === undefined ? "—" : s.midTerm;
+        const f2 = s.secondTerm === "" || s.secondTerm === undefined ? "—" : s.secondTerm;
+        const finalScore = res.finalScore !== null ? res.finalScore : "—";
+        const statusColor =
+          res.status === "ناجح"
+            ? "#15803d"
+            : res.status === "راسب"
+            ? "#dc2626"
+            : "#8a6200";
+
+        return `
           <tr>
-            <th>#</th>
-            <th>اسم الطالب</th>
-            <th>رمز الطالب</th>
-            <th>الفصل الأول</th>
-            <th>نصف السنة</th>
-            <th>الفصل الثاني</th>
-            <th>النتيجة النهائية</th>
-            <th>الحالة</th>
+            <td>${index + 1}</td>
+            <td>${String(s.studentName || "—")}</td>
+            <td>${String(s.studentCode || "—")}</td>
+            <td>${String(s.section || "A")}</td>
+            <td>${f1}</td>
+            <td>${mid}</td>
+            <td>${f2}</td>
+            <td><strong>${finalScore}</strong></td>
+            <td style="color: ${statusColor}; font-weight: bold;">${res.status}</td>
           </tr>
-        </thead>
-        <tbody>
-          ${rowsHtml}
-        </tbody>
-      </table>
+        `;
+      })
+      .join("");
 
-      <script>
-        window.onload = function () {
-          window.focus();
-          window.print();
-        };
-      </script>
-    </body>
-    </html>
-  `);
+    const printWindow = window.open("", "_blank", "width=900,height=700");
+    if (!printWindow) {
+      alert("يرجى السماح للنوافذ المنبثقة (Pop-ups) لتصدير ملف PDF.");
+      return;
+    }
 
-  printWindow.document.close();
-};
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html lang="ar" dir="rtl">
+      <head>
+        <meta charset="UTF-8" />
+        <title>تقرير نتائج الطلاب - Active Zed</title>
+        <style>
+          body {
+            font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+            direction: rtl;
+            margin: 24px;
+            color: #111827;
+          }
+          .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            border-bottom: 2px solid #1e3a8a;
+            padding-bottom: 12px;
+            margin-bottom: 14px;
+          }
+          .header h1 {
+            margin: 0;
+            font-size: 20px;
+            color: #1e3a8a;
+          }
+          .header p {
+            margin: 4px 0 0;
+            font-size: 13px;
+            color: #4b5563;
+          }
+          .meta-bar {
+            direction: ltr;
+            text-align: left;
+            font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+            font-size: 14px;
+            font-weight: 700;
+            color: #0f172a;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 8px 14px;
+            margin-bottom: 16px;
+            white-space: pre;
+          }
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+          }
+          th, td {
+            border: 1px solid #cbd5e1;
+            padding: 8px 10px;
+            text-align: center;
+          }
+          th {
+            background-color: #f1f5f9;
+            color: #0f172a;
+            font-weight: bold;
+          }
+          tr:nth-child(even) {
+            background-color: #f8fafc;
+          }
+          .footer-stamp {
+            margin-top: 34px;
+            padding-top: 14px;
+            display: flex;
+            justify-content: flex-end;
+          }
+          .stamp-box {
+            min-width: 220px;
+            text-align: center;
+            font-size: 15px;
+            font-weight: 700;
+            color: #111827;
+            border-top: 1px dashed #64748b;
+            padding-top: 10px;
+          }
+          @media print {
+            body {
+              margin: 12px;
+            }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div>
+            <h1>Active Zed — كشف نتائج الطلاب</h1>
+            <p>إجمالي الطلاب في الكشف: ${sourceList.length}</p>
+          </div>
+          <div>
+            <p>تاريخ التصدير: ${new Date().toLocaleDateString("ar-IQ")}</p>
+          </div>
+        </div>
+
+        <div class="meta-bar">Subject Teacher : Ahmed Ali Saoud           ${sectionLine}</div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>اسم الطالب</th>
+              <th>رمز الطالب</th>
+              <th>الشعبة</th>
+              <th>الفصل الأول</th>
+              <th>نصف السنة</th>
+              <th>الفصل الثاني</th>
+              <th>النتيجة النهائية</th>
+              <th>الحالة</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+
+        <div class="footer-stamp">
+          <div class="stamp-box">ختم وتوقيع الادارة</div>
+        </div>
+
+        <script>
+          window.onload = function () {
+            window.focus();
+            window.print();
+          };
+        </script>
+      </body>
+      </html>
+    `);
+
+    printWindow.document.close();
+  };
   return (
     <div className="grades-manager" dir="rtl">
       <h2>إضافة الطلاب ودرجاتهم</h2>
@@ -413,7 +471,7 @@ const handleExportPDF = () => {
         />
         {importMessage && <p>{importMessage}</p>}
 
-        {previewRows.length > 0 && (
+     {previewRows.length > 0 && (
           <div style={{ marginTop: 12 }}>
             <h4>معاينة قبل الإضافة ({previewRows.length})</h4>
             <div style={{ overflowX: "auto" }}>
@@ -439,9 +497,9 @@ const handleExportPDF = () => {
                         <td>{r.firstTerm === "" ? "—" : r.firstTerm}</td>
                         <td>{r.midTerm === "" ? "—" : r.midTerm}</td>
                         <td>{r.secondTerm === "" ? "—" : r.secondTerm}</td>
-                       <td>
-  <strong>{res.finalScore !== null ? res.finalScore : "—"}</strong>
-</td>
+                        <td>
+                          <strong>{res.finalScore !== null ? res.finalScore : "—"}</strong>
+                        </td>
                         <td>{res.status}</td>
                       </tr>
                     );
@@ -449,13 +507,37 @@ const handleExportPDF = () => {
                 </tbody>
               </table>
             </div>
-            <button type="button" onClick={handleConfirmImport} style={{ marginTop: 10 }}>
-              اعتماد وإضافة للجدول
-            </button>
+
+            <div
+              style={{
+                marginTop: 10,
+                display: "flex",
+                gap: 10,
+                alignItems: "center",
+                flexWrap: "wrap",
+              }}
+            >
+              <label style={{ fontWeight: "bold", fontSize: 14 }}>
+                إضافة الدفعة إلى شعبة:
+                <select
+                  value={importSection}
+                  onChange={(e) => setImportSection(e.target.value)}
+                  style={{ marginRight: 8, padding: "6px 10px", borderRadius: 6 }}
+                >
+                  <option value="A">شعبة A</option>
+                  <option value="B">شعبة B</option>
+                  <option value="C">شعبة C</option>
+                  <option value="D">شعبة D</option>
+                </select>
+              </label>
+
+              <button type="button" onClick={handleConfirmImport}>
+                اعتماد وإضافة للجدول
+              </button>
+            </div>
           </div>
         )}
       </div>
-
       {/* نموذج إضافة طالب ودرجاته */}
       <form className="admin-course-form" onSubmit={handleAddStudent}>
         <h3>إضافة طالب جديد</h3>
@@ -539,7 +621,7 @@ const handleExportPDF = () => {
 
         <button
           type="button"
-          onClick={handleExportPDF}
+      onClick={handleExportPDF}
           style={{
             padding: "8px 16px",
             borderRadius: 8,
@@ -553,6 +635,47 @@ const handleExportPDF = () => {
           تصدير PDF 📄
         </button>
       </div>
+
+      {/* أزرار تصفية الشعب A, B, C, D */}
+      <div
+        style={{
+          display: "flex",
+          gap: 8,
+          flexWrap: "wrap",
+          alignItems: "center",
+          marginBottom: 12,
+        }}
+      >
+        <span style={{ fontWeight: "bold", fontSize: 14 }}>الشعبة:</span>
+        {[
+          { key: "ALL", label: "الكل" },
+          { key: "A", label: "شعبة A" },
+          { key: "B", label: "شعبة B" },
+          { key: "C", label: "شعبة C" },
+          { key: "D", label: "شعبة D" },
+        ].map((sec) => {
+          const active = selectedSection === sec.key;
+          return (
+            <button
+              key={sec.key}
+              type="button"
+              onClick={() => setSelectedSection(sec.key)}
+              style={{
+                padding: "6px 14px",
+                borderRadius: 8,
+                cursor: "pointer",
+                fontWeight: "bold",
+                border: active ? "1.5px solid #1e3a8a" : "1px solid #cbd5e1",
+                backgroundColor: active ? "#1e3a8a" : "#f8fafc",
+                color: active ? "#ffffff" : "#0f172a",
+              }}
+            >
+              {sec.label}
+            </button>
+          );
+        })}
+      </div>
+
       {/* جدول الطلاب والدرجات */}
       <div style={{ overflowX: "auto" }}>
         <table border="1" cellPadding="8" style={{ width: "100%", borderCollapse: "collapse" }}>
@@ -560,6 +683,7 @@ const handleExportPDF = () => {
             <tr>
               <th>اسم الطالب</th>
               <th>رمز الطالب</th>
+              <th>الشعبة</th>
               <th>الفصل الأول</th>
               <th>نصف السنة</th>
               <th>الفصل الثاني</th>
@@ -571,7 +695,7 @@ const handleExportPDF = () => {
           <tbody>
             {filteredStudents.length === 0 ? (
               <tr>
-                <td colSpan="8" style={{ textAlign: "center" }}>
+                <td colSpan="9" style={{ textAlign: "center" }}>
                   لا توجد بيانات طلاب حالياً.
                 </td>
               </tr>
@@ -598,6 +722,20 @@ const handleExportPDF = () => {
                         }
                         style={{ width: 95 }}
                       />
+                    </td>
+                    <td>
+                      <select
+                        value={row.section || "A"}
+                        onChange={(e) =>
+                          handleFieldUpdate(row.id, "section", e.target.value)
+                        }
+                        style={{ padding: "4px 6px", borderRadius: 6 }}
+                      >
+                        <option value="A">A</option>
+                        <option value="B">B</option>
+                        <option value="C">C</option>
+                        <option value="D">D</option>
+                      </select>
                     </td>
                     <td>
                       <input
