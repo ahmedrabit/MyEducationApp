@@ -3,6 +3,7 @@ import "./App.css";
 import { supabase } from "./lib/supabase";
 import CheckGradeCard from "./components/CheckGradeCard";
 import StudentGradesManager from "./components/StudentGradesManager";
+import { defaultStudents } from "./defaultStudents";
 const courses = [
   {
     id: 1,
@@ -41,9 +42,10 @@ function App() {
   const [studentGrades, setStudentGrades] = useState(() => {
     try {
       const saved = localStorage.getItem("active_zed_student_grades");
-      return saved ? JSON.parse(saved) : [];
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultStudents;
     } catch {
-      return [];
+      return defaultStudents;
     }
   });
 
@@ -55,7 +57,7 @@ function App() {
     }
   }, [studentGrades]);
   const [hasUnreadAskTeacher, setHasUnreadAskTeacher] = useState(false);
-const [hasUnreadAlerts, setHasUnreadAlerts] = useState(false);
+  const [hasUnreadAlerts, setHasUnreadAlerts] = useState(false);
   const [adminSection, setAdminSection] = useState("dashboard");
   const [newCourseTitle, setNewCourseTitle] = useState("");
   const [newCourseGrade, setNewCourseGrade] = useState("first_intermediate");
