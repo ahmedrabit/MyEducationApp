@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { supabase } from "../lib/supabase";
 
 function calculateFinalResult(firstTerm, midTerm, secondTerm) {
   const f1 =
@@ -25,11 +26,80 @@ function calculateFinalResult(firstTerm, midTerm, secondTerm) {
   };
 }
 
-function generateStudentCode(index) {
-  return `AZ-${String(101 + index).padStart(3, "0")}`;
+function generateStudentCode() {
+  const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  let randomPart = "";
+  for (let i = 0; i < 3; i++) {
+    randomPart += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `ars${randomPart}`;
 }
 
-export default function StudentGradesManager({ students = [], onChangeStudents }) {
+export default function StudentGradesManager({ students = [], loading = false, onChangeStudents }) {
+  const [savingMessage, setSavingMessage] = useState("");
+
+  const toDbRow = (student) => ({
+    id: String(student.id),
+    student_name: student.studentName,
+    student_code: student.studentCode,
+    section: student.section || "A",
+    first_term: student.firstTerm === "" || student.firstTerm === null || student.firstTerm === undefined ? null : Number(student.firstTerm),
+    mid_term: student.midTerm === "" || student.midTerm === null || student.midTerm === undefined ? null : Number(student.midTerm),
+    second_term: student.secondTerm === "" || student.secondTerm === null || student.secondTerm === undefined ? null : Number(student.secondTerm),
+    updated_at: new Date().toISOString(),
+  });
+
+  const saveOneToSupabase = async (student) => {
+    setSavingMessage("جاري الحفظ في Supabase...");
+    const { error } = await supabase
+      .from("student_grades")
+      .upsert(toDbRow(student), { onConflict: "id" });
+
+    if (error) {
+      setSavingMessage("");
+      console.error("Save grade error:", error.message);
+      alert("تعذر الحفظ في قاعدة البيانات: " + error.message);
+      return false;
+    }
+    setSavingMessage("تم الحفظ في Supabase ✅");
+    setTimeout(() => setSavingMessage(""), 2500);
+    return true;
+  };
+
+  const saveManyToSupabase = async (rows) => {
+    if (!rows || rows.length === 0) return true;
+    setSavingMessage(`جاري حفظ ${rows.length} طالب في Supabase...`);
+    const { error } = await supabase
+      .from("student_grades")
+      .upsert(rows.map(toDbRow), { onConflict: "id" });
+
+    if (error) {
+      setSavingMessage("");
+      console.error("Bulk save error:", error.message);
+      alert("تعذر حفظ الطلاب المستوردين في Supabase: " + error.message);
+      return false;
+    }
+    setSavingMessage(`تم حفظ ${rows.length} طالب في Supabase ✅`);
+    return true;
+  };
+
+  const deleteFromSupabase = async (id) => {
+    setSavingMessage("جاري الحذف من Supabase...");
+    const { error } = await supabase
+      .from("student_grades")
+      .delete()
+      .eq("id", String(id));
+
+    if (error) {
+      setSavingMessage("");
+      console.error("Delete grade error:", error.message);
+      alert("تعذر الحذف من قاعدة البيانات: " + error.message);
+      return false;
+    }
+    setSavingMessage("تم الحذف من Supabase ✅");
+    setTimeout(() => setSavingMessage(""), 2500);
+    return true;
+  };
   const [studentName, setStudentName] = useState("");
   const [studentCode, setStudentCode] = useState("");
   const [firstTerm, setFirstTerm] = useState("");
@@ -44,7 +114,7 @@ export default function StudentGradesManager({ students = [], onChangeStudents }
     [firstTerm, midTerm, secondTerm]
   );
 
-  const handleAddStudent = (e) => {
+  const handleAddStudent = async (e) => {
     e.preventDefault();
     if (!studentName.trim()) return;
 
@@ -54,11 +124,14 @@ export default function StudentGradesManager({ students = [], onChangeStudents }
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       studentName: studentName.trim(),
       studentCode: code,
+      section: importSection || "A",
       firstTerm: firstTerm === "" ? "" : Number(firstTerm),
       midTerm: midTerm === "" ? "" : Number(midTerm),
       secondTerm: secondTerm === "" ? "" : Number(secondTerm),
     };
 
+    const ok = await saveOneToSupabase(newStudent);
+    if (!ok) return;
     onChangeStudents?.([...students, newStudent]);
     setStudentName("");
     setStudentCode("");
@@ -67,18 +140,28 @@ export default function StudentGradesManager({ students = [], onChangeStudents }
     setSecondTerm("");
   };
 
- const handleFieldUpdate = (id, field, value) => {
+  const handleFieldUpdate = (id, field, value) => {
+    let updatedRow = null;
     const updated = students.map((row) => {
       if (row.id !== id) return row;
-      if (field === "studentName" || field === "studentCode" || field === "section") {
-        return { ...row, [field]: value };
-      }
-      return { ...row, [field]: value === "" ? "" : Number(value) };
+      const nextValue =
+        field === "studentName" || field === "studentCode" || field === "section"
+          ? value
+          : value === ""
+          ? ""
+          : Number(value);
+      updatedRow = { ...row, [field]: nextValue };
+      return updatedRow;
     });
     onChangeStudents?.(updated);
+    if (field === "section" && updatedRow) {
+      saveOneToSupabase(updatedRow);
+    }
   };
 
-  const handleDeleteStudent = (id) => {
+  const handleDeleteStudent = async (id) => {
+    const ok = await deleteFromSupabase(id);
+    if (!ok) return;
     onChangeStudents?.(students.filter((row) => row.id !== id));
   };
 
@@ -216,24 +299,23 @@ export default function StudentGradesManager({ students = [], onChangeStudents }
   };
 
 const generateRandomStudentCode = (existingCodesSet) => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let code = "";
-    let attempts = 0;
+ const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  let code = "";
+  let attempts = 0;
 
-    do {
-      let randomPart = "";
-      for (let i = 0; i < 4; i++) {
-        randomPart += chars.charAt(Math.floor(Math.random() * chars.length));
-      }
-      code = `ARS${randomPart}`;
-      attempts++;
-    } while (existingCodesSet.has(code.toLowerCase()) && attempts < 100);
+  do {
+    let randomPart = "";
+    for (let i = 0; i < 3; i++) {
+      randomPart += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    code = `ars${randomPart}`;
+    attempts++;
+  } while (existingCodesSet.has(code.toLowerCase()) && attempts < 200);
 
-    existingCodesSet.add(code.toLowerCase());
-    return code;
-  };
-
-const handleConfirmImport = () => {
+  existingCodesSet.add(code.toLowerCase());
+  return code;
+};
+const handleConfirmImport = async () => {
     if (previewRows.length === 0) return;
 
     const usedCodes = new Set(
@@ -248,9 +330,13 @@ const handleConfirmImport = () => {
       studentCode: generateRandomStudentCode(usedCodes),
       section: String(importSection || row.section || "A").toUpperCase(),
     }));
+
+    const ok = await saveManyToSupabase(preparedRows);
+    if (!ok) return;
+
     onChangeStudents?.([...students, ...preparedRows]);
     setPreviewRows([]);
-    setImportMessage("تمت إضافة الطلاب وتوليد رموز عشوائية لهم بنجاح.");
+    setImportMessage(`تمت إضافة وحفظ ${preparedRows.length} طالب في Supabase بنجاح.`);
   };
 const [selectedSection, setSelectedSection] = useState("ALL");
   const [importSection, setImportSection] = useState("A");
@@ -460,6 +546,11 @@ const [selectedSection, setSelectedSection] = useState("ALL");
   return (
     <div className="grades-manager" dir="rtl">
       <h2>إضافة الطلاب ودرجاتهم</h2>
+      {savingMessage && (
+        <p style={{ color: "#15803d", fontWeight: "bold", margin: "6px 0" }}>
+          {savingMessage}
+        </p>
+      )}
 
       {/* استيراد ملفات Excel / Word / PDF */}
       <div className="admin-course-form">
@@ -677,7 +768,7 @@ const [selectedSection, setSelectedSection] = useState("ALL");
       </div>
 
       {/* جدول الطلاب والدرجات */}
-      <div style={{ overflowX: "auto" }}>
+      <div style={{ overflowX: "auto", paddingBottom: 90 }}>
         <table border="1" cellPadding="8" style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr>
@@ -693,7 +784,13 @@ const [selectedSection, setSelectedSection] = useState("ALL");
             </tr>
           </thead>
           <tbody>
-            {filteredStudents.length === 0 ? (
+            {loading ? (
+              <tr>
+                <td colSpan="9" style={{ textAlign: "center" }}>
+                  جاري تحميل بيانات الطلاب من Supabase...
+                </td>
+              </tr>
+            ) : filteredStudents.length === 0 ? (
               <tr>
                 <td colSpan="9" style={{ textAlign: "center" }}>
                   لا توجد بيانات طلاب حالياً.
@@ -711,6 +808,7 @@ const [selectedSection, setSelectedSection] = useState("ALL");
                         onChange={(e) =>
                           handleFieldUpdate(row.id, "studentName", e.target.value)
                         }
+                        onBlur={() => saveOneToSupabase(row)}
                       />
                     </td>
                     <td>
@@ -720,6 +818,7 @@ const [selectedSection, setSelectedSection] = useState("ALL");
                         onChange={(e) =>
                           handleFieldUpdate(row.id, "studentCode", e.target.value)
                         }
+                        onBlur={() => saveOneToSupabase(row)}
                         style={{ width: 95 }}
                       />
                     </td>
@@ -747,6 +846,7 @@ const [selectedSection, setSelectedSection] = useState("ALL");
                         onChange={(e) =>
                           handleFieldUpdate(row.id, "firstTerm", e.target.value)
                         }
+                        onBlur={() => saveOneToSupabase(row)}
                         style={{ width: 80 }}
                       />
                     </td>
@@ -760,6 +860,7 @@ const [selectedSection, setSelectedSection] = useState("ALL");
                         onChange={(e) =>
                           handleFieldUpdate(row.id, "midTerm", e.target.value)
                         }
+                        onBlur={() => saveOneToSupabase(row)}
                         style={{ width: 80 }}
                       />
                     </td>
@@ -773,6 +874,7 @@ const [selectedSection, setSelectedSection] = useState("ALL");
                         onChange={(e) =>
                           handleFieldUpdate(row.id, "secondTerm", e.target.value)
                         }
+                        onBlur={() => saveOneToSupabase(row)}
                         style={{ width: 80 }}
                       />
                     </td>

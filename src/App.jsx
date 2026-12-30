@@ -2,8 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import "./App.css";
 import { supabase } from "./lib/supabase";
 import CheckGradeCard from "./components/CheckGradeCard";
-import StudentGradesManager from "./components/StudentGradesManager";
-import { defaultStudents } from "./defaultStudents";
+import StudentGradesManager from "./components/StudentGradesManager"
 const courses = [
   {
     id: 1,
@@ -39,23 +38,29 @@ const courses = [
 
 function App() {
   const [activeTab, setActiveTab] = useState("الرئيسية");
-  const [studentGrades, setStudentGrades] = useState(() => {
-    try {
-      const saved = localStorage.getItem("active_zed_student_grades");
-      const parsed = saved ? JSON.parse(saved) : [];
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultStudents;
-    } catch {
-      return defaultStudents;
-    }
-  });
+  const [studentGrades, setStudentGrades] = useState([]);
+const [loadingGrades, setLoadingGrades] = useState(false);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem("active_zed_student_grades", JSON.stringify(studentGrades));
-    } catch {
-      // تجاهل في حال عدم توفر التخزين
-    }
-  }, [studentGrades]);
+const saveStudentGradeToSupabase = async (student) => {
+  const { error } = await supabase.from("student_grades").upsert(
+    {
+      id: String(student.id),
+      student_name: student.studentName,
+      student_code: student.studentCode,
+      section: student.section || "A",
+      first_term: student.firstTerm === "" ? null : Number(student.firstTerm),
+      mid_term: student.midTerm === "" ? null : Number(student.midTerm),
+      second_term: student.secondTerm === "" ? null : Number(student.secondTerm),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "id" }
+  );
+
+  if (error) {
+    console.error("Save grade error:", error.message);
+    alert("تعذر حفظ الدرجة في قاعدة البيانات: " + error.message);
+  }
+};
   const [hasUnreadAskTeacher, setHasUnreadAskTeacher] = useState(false);
   const [hasUnreadAlerts, setHasUnreadAlerts] = useState(false);
   const [adminSection, setAdminSection] = useState("dashboard");
@@ -393,6 +398,57 @@ const handleToggleLandscape = async () => {
   const [lessonProgress, setLessonProgress] = useState([]);
   const [loadingCourses, setLoadingCourses] = useState(true);
   const [session, setSession] = useState(null);
+  useEffect(() => {
+    if (!session?.user) {
+      setStudentGrades([]);
+      return;
+    }
+
+    let active = true;
+
+    const fetchStudentGrades = async () => {
+      setLoadingGrades(true);
+      const { data, error } = await supabase
+        .from("student_grades")
+        .select("id, student_name, student_code, section, first_term, mid_term, second_term")
+        .order("student_name", { ascending: true });
+
+      if (!active) return;
+
+      if (error) {
+        console.error("Grades fetch error:", error.message);
+      } else {
+        setStudentGrades(
+          (data || []).map((row) => ({
+            id: row.id,
+            studentName: row.student_name,
+            studentCode: row.student_code,
+            section: row.section || "A",
+            firstTerm: row.first_term ?? "",
+            midTerm: row.mid_term ?? "",
+            secondTerm: row.second_term ?? "",
+          }))
+        );
+      }
+      setLoadingGrades(false);
+    };
+
+    fetchStudentGrades();
+
+    const channel = supabase
+      .channel("student-grades-realtime")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "student_grades" },
+        () => fetchStudentGrades()
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
+  }, [session]);
   const [userRole, setUserRole] = useState(null);
   const [myQuestion, setMyQuestion] = useState(null);
   const [questionInput, setQuestionInput] = useState("");
@@ -1787,10 +1843,6 @@ const playAlertSound = (type = "question") => {
               إدارة الدروس
             </button>
 
-            <button onClick={() => setAdminSection("questions")}>
-              الاختبارات
-            </button>
-
            <button onClick={() => setAdminSection("questions")}>
               الاختبارات
             </button>
@@ -1808,7 +1860,9 @@ const playAlertSound = (type = "question") => {
 {adminSection === "grades" && (
   <StudentGradesManager
     students={studentGrades}
+    loading={loadingGrades}
     onChangeStudents={setStudentGrades}
+    onSaveStudent={saveStudentGradeToSupabase}
   />
 )}
       <main className="main-content">

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 function formatFinalScore(student) {
   const rawFields = [
@@ -29,28 +29,26 @@ function formatFinalScore(student) {
 
 export default function CheckGradeCard({ students = [] }) {
   const [codeInput, setCodeInput] = useState("");
-  const [matchedStudent, setMatchedStudent] = useState(null);
+  const [searchedCode, setSearchedCode] = useState("");
   const [searched, setSearched] = useState(false);
 
   const handleSearch = (e) => {
     e.preventDefault();
-    const cleanCode = codeInput.trim().toLowerCase();
+    setSearchedCode(codeInput.trim().toLowerCase());
     setSearched(true);
-
-    if (!cleanCode) {
-      setMatchedStudent(null);
-      return;
-    }
-
-    const list = Array.isArray(students) ? students : [];
-    const found = list.find((item) => {
-      const possibleCode =
-        item?.studentCode ?? item?.code ?? item?.studentId ?? "";
-      return String(possibleCode).trim().toLowerCase() === cleanCode;
-    });
-
-    setMatchedStudent(found || null);
   };
+
+  const matchedStudent = useMemo(() => {
+    if (!searchedCode) return null;
+    const list = Array.isArray(students) ? students : [];
+    return (
+      list.find((item) => {
+        const possibleCode =
+          item?.studentCode ?? item?.code ?? item?.studentId ?? "";
+        return String(possibleCode).trim().toLowerCase() === searchedCode;
+      }) || null
+    );
+  }, [students, searchedCode]);
 
   const summary = matchedStudent ? formatFinalScore(matchedStudent) : null;
 
@@ -171,18 +169,21 @@ export default function CheckGradeCard({ students = [] }) {
                 <tr>
                   <td>
                     {matchedStudent.firstTerm === "" ||
+                    matchedStudent.firstTerm === null ||
                     matchedStudent.firstTerm === undefined
                       ? "—"
                       : matchedStudent.firstTerm}
                   </td>
                   <td>
                     {matchedStudent.midTerm === "" ||
+                    matchedStudent.midTerm === null ||
                     matchedStudent.midTerm === undefined
                       ? "—"
                       : matchedStudent.midTerm}
                   </td>
                   <td>
                     {matchedStudent.secondTerm === "" ||
+                    matchedStudent.secondTerm === null ||
                     matchedStudent.secondTerm === undefined
                       ? "—"
                       : matchedStudent.secondTerm}
